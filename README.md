@@ -25,8 +25,9 @@ prompts end up in the GUI.
   fields grouped by their top-level key. Values stay hidden until revealed; copy, select text,
   Reveal all / Conceal all.
 - **Git history.** Each field lists the values it had in the file's earlier commits (its last 200
-  commits are read), with the commit that set them; keys that were deleted are shown under *Removed fields*. Versions that
-  can't be decrypted or fail sops' integrity check are left out and counted.
+  commits are read), with the commit that set them; keys that were deleted are shown under
+  *Removed fields*. Versions that can't be decrypted or fail sops' integrity check are left out
+  and counted.
 - **File actions** (⋯ button or right-click): copy path, show in the file manager, open a terminal
   in its folder, open in your editor, or run `sops edit` in a terminal. **Reload from disk** picks
   up the changes afterwards.
@@ -95,8 +96,8 @@ install -Dm644 assets/icon.svg ~/.local/share/icons/hicolor/scalable/apps/rip.al
 ```
 
 Used at runtime when available: `age-plugin-yubikey` (YubiKeys), `git` 2.36 or newer
-(history), the `sops` CLI (only for **Edit with sops**), an xdg-desktop-portal (native file pickers), `dbus-send` and
-`xdg-open` (show in file manager, open files), `fc-match` (to use your system fonts; Go's fonts
+(history), the `sops` CLI (only for **Edit with sops**), an xdg-desktop-portal (native file
+pickers), `dbus-send` and `xdg-open` (show in file manager, open files), `fc-match` (to use your system fonts; Go's fonts
 otherwise), `$TERMINAL`, and `$VISUAL` for **Open in editor** (terminal editors such as vim, nano
 or helix open in a terminal; with no `$VISUAL`, the desktop's default app opens the file).
 
