@@ -1,4 +1,4 @@
-module sops-gui
+module hush
 
 go 1.27.4
 

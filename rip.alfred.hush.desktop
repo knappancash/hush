@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=sops-gui
+Name=Hush
 GenericName=Secrets viewer
 Comment=Browse sops-encrypted secrets with age keys or a YubiKey
-Exec=sops-gui
-Icon=dev.sopsgui
+Exec=hush
+Icon=rip.alfred.hush
 Terminal=false
 Categories=System;Security;
 Keywords=sops;age;yubikey;secrets;
-StartupWMClass=dev.sopsgui
+StartupWMClass=rip.alfred.hush

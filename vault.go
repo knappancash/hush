@@ -49,7 +49,7 @@ func (u *UI) sidebar(gtx C) D {
 			add(func(gtx C) D {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx C) D { return u.logo(gtx, 28) }), layout.Rigid(hgap(10)),
-					layout.Flexed(1, func(gtx C) D { return u.text(gtx, txt{s: "sops-gui", size: 16, col: colText, bold: true}) }),
+					layout.Flexed(1, func(gtx C) D { return u.text(gtx, txt{s: "Hush", size: 16, col: colText, bold: true}) }),
 					layout.Rigid(func(gtx C) D {
 						ok, d := u.iconButton(gtx, "side.settings", "Settings", icSettings, colMuted)
 						if ok {

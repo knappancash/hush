@@ -763,3 +763,19 @@ func TestStartupDefaults(t *testing.T) {
 		t.Fatalf("a missing default key file was set: %q", u.cfg.KeyFiles)
 	}
 }
+
+// Settings saved under the app's old name (sops-gui) are picked up.
+func TestOldConfigPickedUp(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	os.MkdirAll(filepath.Join(cfg, "sops-gui"), 0o700)
+	os.WriteFile(filepath.Join(cfg, "sops-gui", "config.json"), []byte(`{"roots": ["/old/secrets"]}`), 0o600)
+	if c := loadConfig(); !slices.Equal(c.Roots, []string{"/old/secrets"}) {
+		t.Fatalf("roots %q", c.Roots)
+	}
+	os.MkdirAll(filepath.Join(cfg, "hush"), 0o700)
+	os.WriteFile(filepath.Join(cfg, "hush", "config.json"), []byte(`{"roots": ["/new"]}`), 0o600)
+	if c := loadConfig(); !slices.Equal(c.Roots, []string{"/new"}) {
+		t.Fatalf("the new config doesn't win: %q", c.Roots)
+	}
+}

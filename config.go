@@ -16,17 +16,27 @@ type appConfig struct {
 	DisableAutoLock bool `json:"disable_auto_lock"`
 }
 
-func configPath() string {
+func configPath() string { return configFile("hush") }
+
+// configFile is the config file in the app's folder under the user's config directory.
+func configFile(app string) string {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "sops-gui", "config.json")
+	return filepath.Join(dir, app, "config.json")
 }
 
 func loadConfig() appConfig {
 	var c appConfig
-	if data, err := os.ReadFile(configPath()); err == nil {
+	data, err := os.ReadFile(configPath())
+	if errors.Is(err, os.ErrNotExist) {
+		// Settings from before the app was renamed (from sops-gui) are copied over once.
+		if data, err = os.ReadFile(configFile("sops-gui")); err == nil {
+			defer func() { saveConfig(c) }()
+		}
+	}
+	if err == nil {
 		json.Unmarshal(data, &c)
 	}
 	if f := defaultKeyFile(); c.KeyFiles == nil && f != "" {

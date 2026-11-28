@@ -1,12 +1,12 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# sops-gui
+# Hush
 
 A desktop viewer for [sops](https://github.com/getsops/sops)-encrypted secrets. Point it at your
 folders, unlock with your age key files and/or a YubiKey, and browse every secret in one window
 instead of running `sops -d` file by file.
 
-![sops-gui showing an item with its fields, git history and removed fields](assets/screenshot.png)
+![Hush showing an item with its fields, git history and removed fields](assets/screenshot.png)
 
 It is read-only: it never writes to your sops files (use **Edit with sops** for changes). Files are
 parsed, decrypted and MAC-checked by the sops library itself (`github.com/getsops/sops/v3`); the app
@@ -78,8 +78,8 @@ found through `pkg-config` (on Arch: `pkgconf`, `wayland`, `libx11`, `libxkbcomm
 `libxcursor`, `libxfixes`, `mesa` and `vulkan-headers`).
 
 ```sh
-go build -o target/go/sops-gui .
-./target/go/sops-gui ~/infra/secrets ~/work/secrets   # folders are optional and remembered (--help)
+go build -o target/go/hush .
+./target/go/hush ~/infra/secrets ~/work/secrets   # folders are optional and remembered (--help)
 ```
 
 Started for the first time without folders, it asks you to choose them.
@@ -88,10 +88,10 @@ To add it to your app launcher (the desktop entry gets the binary's absolute pat
 even if `~/.local/bin` isn't on your desktop session's `PATH`):
 
 ```sh
-install -Dm755 target/go/sops-gui ~/.local/bin/sops-gui
+install -Dm755 target/go/hush ~/.local/bin/hush
 mkdir -p ~/.local/share/applications
-sed "s|^Exec=sops-gui|Exec=$HOME/.local/bin/sops-gui|" dev.sopsgui.desktop > ~/.local/share/applications/dev.sopsgui.desktop
-install -Dm644 assets/icon.svg ~/.local/share/icons/hicolor/scalable/apps/dev.sopsgui.svg
+sed "s|^Exec=hush|Exec=$HOME/.local/bin/hush|" rip.alfred.hush.desktop > ~/.local/share/applications/rip.alfred.hush.desktop
+install -Dm644 assets/icon.svg ~/.local/share/icons/hicolor/scalable/apps/rip.alfred.hush.svg
 ```
 
 Used at runtime when available: `age-plugin-yubikey` (YubiKeys), `git` 2.36 or newer
@@ -100,8 +100,9 @@ Used at runtime when available: `age-plugin-yubikey` (YubiKeys), `git` 2.36 or n
 otherwise), `$TERMINAL`, and `$VISUAL` for **Open in editor** (terminal editors such as vim, nano
 or helix open in a terminal; with no `$VISUAL`, the desktop's default app opens the file).
 
-Settings are stored in `~/.config/sops-gui/config.json`. The default age key file is
-`$SOPS_AGE_KEY_FILE` or `~/.config/sops/age/keys.txt`.
+Settings are stored in `~/.config/hush/config.json`; settings from `~/.config/sops-gui/` (the
+app's old name) are picked up once. The default age key file is `$SOPS_AGE_KEY_FILE`, or
+`~/.config/sops/age/keys.txt` if it exists.
 
 ## Supported files
 

@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
@@ -51,7 +52,7 @@ var (
 	colOK        = rgb(0x22c55e)
 	colWarn      = rgb(0xf59e0b)
 	colError     = rgb(0xf87171)
-	colLogo      = rgb(0x16a34a)
+	colLogo      = rgb(0x4f46e5)
 	white        = rgb(0xffffff)
 )
 
@@ -232,9 +233,33 @@ func (u *UI) badge(gtx C, name string, size unit.Dp) D {
 	return u.square(gtx, initials(name), badgeColors[h%uint32(len(badgeColors))], size, 0.24, 0.38)
 }
 
-// logo is the app icon: green rounded square with "SG", matching assets/icon.svg.
+// logo is the app icon, a closed eye, drawn like assets/icon.svg (on a 120 grid).
 func (u *UI) logo(gtx C, size unit.Dp) D {
-	return u.square(gtx, "SG", colLogo, size, 0.22, 0.42)
+	s := gtx.Dp(size)
+	fillRect(gtx, image.Pt(s, s), unit.Dp(float32(size)*28/120), colLogo)
+	k := float32(s) / 120
+	lid, lash := float32(7), float32(6)
+	if size <= 40 { // thicker when small, so it stays legible
+		lid, lash = 9, 8
+	}
+	line := func(w float32, from, ctrl, to f32.Point) {
+		var p clip.Path
+		p.Begin(gtx.Ops)
+		p.MoveTo(from.Mul(k))
+		p.QuadTo(ctrl.Mul(k), to.Mul(k))
+		paint.FillShape(gtx.Ops, white, clip.Stroke{Path: p.End(), Width: w * k}.Op())
+		for _, end := range []f32.Point{from, to} { // round caps
+			r := w * k / 2
+			c := end.Mul(k)
+			paint.FillShape(gtx.Ops, white, clip.Ellipse{Min: image.Pt(int(c.X-r+.5), int(c.Y-r+.5)), Max: image.Pt(int(c.X+r+.5), int(c.Y+r+.5))}.Op(gtx.Ops))
+		}
+	}
+	line(lid, f32.Pt(30, 56), f32.Pt(60, 84), f32.Pt(90, 56))
+	for _, l := range [][4]float32{{42, 68, 37, 79}, {60, 72, 60, 84}, {78, 68, 83, 79}} {
+		from, to := f32.Pt(l[0], l[1]), f32.Pt(l[2], l[3])
+		line(lash, from, from.Add(to).Mul(.5), to)
+	}
+	return D{Size: image.Pt(s, s)}
 }
 
 func (u *UI) square(gtx C, label string, col color.NRGBA, size unit.Dp, radius, textScale float32) D {

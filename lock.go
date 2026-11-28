@@ -52,7 +52,7 @@ func (u *UI) lockScreen(gtx C) D {
 			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx C) D { return u.logo(gtx, 64) }),
 				layout.Rigid(gap(14)),
-				layout.Rigid(func(gtx C) D { return u.text(gtx, txt{s: "sops-gui", size: 26, col: colText, bold: true}) }),
+				layout.Rigid(func(gtx C) D { return u.text(gtx, txt{s: "Hush", size: 26, col: colText, bold: true}) }),
 				layout.Rigid(gap(2)),
 				layout.Rigid(func(gtx C) D { return u.text(gtx, txt{s: summary, size: 14, col: colMuted}) }),
 				layout.Rigid(gap(28)),
