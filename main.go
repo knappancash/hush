@@ -2,6 +2,8 @@
 package main
 
 import (
+	"flag"
+	"fmt"
 	"log"
 	"os"
 
@@ -10,11 +12,28 @@ import (
 )
 
 func main() {
+	flag.Usage = func() {
+		fmt.Fprint(flag.CommandLine.Output(), `Usage: sops-gui [folder]...
+
+Shows the sops files in the folders. They're remembered for next time; with none given,
+the ones from last time are used (or chosen in the app). Use "sops-gui ." for the
+current folder.
+`)
+	}
+	flag.Parse()
+	for _, a := range flag.Args() {
+		if fi, err := os.Stat(a); err != nil || !fi.IsDir() {
+			fmt.Fprintf(os.Stderr, "sops-gui: %s is not a folder\n", a)
+			os.Exit(2)
+		}
+	}
+	// age traces the plugin protocol, PIN replies and keys included, to stderr with this set.
+	os.Unsetenv("AGEDEBUG")
 	app.ID = "dev.sopsgui"
 	go func() {
 		w := new(app.Window)
 		w.Option(app.Title("sops-gui"), app.Size(unit.Dp(1280), unit.Dp(820)), app.MinSize(unit.Dp(900), unit.Dp(560)))
-		if err := newUI(w.Invalidate, os.Args[1:]).run(w); err != nil {
+		if err := newUI(w.Invalidate, flag.Args()).run(w); err != nil {
 			log.Fatal(err)
 		}
 		os.Exit(0)

@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -31,8 +33,12 @@ func OpenTerminal(path string) error {
 	return spawn(append(cmd, cwdFlag(cmd[0], dir)...), dir)
 }
 
-// SopsEdit runs `sops edit` on the file in a terminal (sops decrypts it into $EDITOR).
-func SopsEdit(path string) error {
+// SopsEdit runs `sops edit` on the file in a terminal (sops decrypts it into $EDITOR), with
+// the app's age key file if that's what sops needs to find it (see sopsKeyFile).
+func SopsEdit(path string, keyFiles []string) error {
+	if _, err := exec.LookPath("sops"); err != nil {
+		return errors.New("the sops command isn't installed")
+	}
 	cmd, err := terminal()
 	if err != nil {
 		return err
@@ -40,16 +46,62 @@ func SopsEdit(path string) error {
 	dir := filepath.Dir(path)
 	cmd = append(cmd, cwdFlag(cmd[0], dir)...)
 	cmd = append(cmd, execFlag(cmd[0])...)
-	return spawn(append(cmd, "sops", "edit", path), dir)
+	var env []string
+	if f := sopsKeyFile(os.Getenv("SOPS_AGE_KEY_FILE"), keyFiles, IsEncrypted); f != "" {
+		env = append(os.Environ(), "SOPS_AGE_KEY_FILE="+f)
+	}
+	return spawnEnv(append(cmd, "sops", "edit", path), dir, env)
 }
 
-// OpenInEditor opens the (encrypted) file in $VISUAL, else the desktop's default app.
-func OpenInEditor(path string) error {
-	cmd := strings.Fields(os.Getenv("VISUAL"))
-	if len(cmd) == 0 {
-		cmd = []string{"xdg-open"}
+// sopsKeyFile is the key file to point sops at: the single plain key file set in the app,
+// unless $SOPS_AGE_KEY_FILE already names one. With several, or ones encrypted to the
+// YubiKey, sops uses its own configuration.
+func sopsKeyFile(env string, keyFiles []string, encrypted func(string) bool) string {
+	if env != "" {
+		return ""
 	}
-	return spawn(append(cmd, path), filepath.Dir(path))
+	var plain []string
+	for _, f := range keyFiles {
+		if !encrypted(f) {
+			plain = append(plain, f)
+		}
+	}
+	if len(plain) != 1 {
+		return ""
+	}
+	return plain[0]
+}
+
+// terminalEditors run in a terminal (as does emacs -nw); other editors in $VISUAL are taken
+// to be graphical.
+var terminalEditors = map[string]bool{
+	"vi": true, "vim": true, "nvim": true, "nano": true, "micro": true, "hx": true, "helix": true,
+	"kak": true, "mg": true, "ne": true, "joe": true, "jed": true, "ed": true,
+}
+
+// inTerminal reports whether an editor command needs a terminal.
+func inTerminal(editor []string) bool {
+	return terminalEditors[filepath.Base(editor[0])] || slices.Contains(editor, "-nw")
+}
+
+// OpenInEditor opens the (encrypted) file in $VISUAL (in a terminal if it's a terminal
+// editor), else the desktop's default app.
+func OpenInEditor(path string) error {
+	editor := strings.Fields(os.Getenv("VISUAL"))
+	dir := filepath.Dir(path)
+	if len(editor) == 0 {
+		return spawn([]string{"xdg-open", path}, dir)
+	}
+	if !inTerminal(editor) {
+		return spawn(append(editor, path), dir)
+	}
+	cmd, err := terminal()
+	if err != nil {
+		return err
+	}
+	cmd = append(cmd, cwdFlag(cmd[0], dir)...)
+	cmd = append(cmd, execFlag(cmd[0])...)
+	return spawn(append(append(cmd, editor...), path), dir)
 }
 
 // terminal is $TERMINAL, else the first common terminal that is installed.
@@ -96,9 +148,12 @@ func execFlag(terminal string) []string {
 }
 
 // spawn starts a program detached from the app and reaps it when it exits.
-func spawn(cmd []string, dir string) error {
+func spawn(cmd []string, dir string) error { return spawnEnv(cmd, dir, nil) }
+
+// spawnEnv starts cmd in dir, detached, with env (nil: the app's own environment).
+func spawnEnv(cmd []string, dir string, env []string) error {
 	c := exec.Command(cmd[0], cmd[1:]...)
-	c.Dir = dir
+	c.Dir, c.Env = dir, env
 	if err := c.Start(); err != nil {
 		return fmt.Errorf("%s: %w", cmd[0], err)
 	}

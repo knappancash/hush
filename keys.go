@@ -4,19 +4,21 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"filippo.io/age"
 	"filippo.io/age/armor"
 	"filippo.io/age/plugin"
 )
 
-// SecretKeys parses the AGE-SECRET-KEY lines of a key file. Other lines, such as a
-// YubiKey plugin stub in the same file, are skipped so they never trigger hardware.
+// SecretKeys parses the AGE-SECRET-KEY lines (X25519 and post-quantum) of a key file. Other
+// lines, such as a YubiKey plugin stub in the same file, are skipped so they never trigger
+// hardware.
 func SecretKeys(text, origin string) ([]age.Identity, error) {
 	var ids []age.Identity
 	sc := bufio.NewScanner(strings.NewReader(text))
@@ -25,11 +27,11 @@ func SecretKeys(text, origin string) ([]age.Identity, error) {
 		if !strings.HasPrefix(line, "AGE-SECRET-KEY-") {
 			continue
 		}
-		id, err := age.ParseX25519Identity(line)
+		id, err := age.ParseIdentities(strings.NewReader(line))
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", origin, err)
 		}
-		ids = append(ids, id)
+		ids = append(ids, id...)
 	}
 	if len(ids) == 0 {
 		return nil, fmt.Errorf("no AGE-SECRET-KEY found in %s", origin)
@@ -37,12 +39,25 @@ func SecretKeys(text, origin string) ([]age.Identity, error) {
 	return ids, nil
 }
 
+// maxKeyFileSize bounds key files; real ones are a few hundred bytes.
+const maxKeyFileSize = 64 << 10
+
+// readKeyFile reads a key file, refusing anything but a small regular file (a FIFO or device
+// would block or never end).
+func readKeyFile(path string) ([]byte, error) {
+	data, err := readRegular(path, maxKeyFileSize)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, unwrapPathError(err))
+	}
+	return data, nil
+}
+
 // LoadKeyFiles reads the keys of several plain key files. A missing file, or one without
 // keys, is an error naming that file.
 func LoadKeyFiles(paths []string) ([]age.Identity, error) {
 	var ids []age.Identity
 	for _, p := range paths {
-		text, err := os.ReadFile(p)
+		text, err := readKeyFile(p)
 		if err != nil {
 			return nil, err
 		}
@@ -57,21 +72,17 @@ func LoadKeyFiles(paths []string) ([]age.Identity, error) {
 
 // IsEncrypted reports whether a key file is itself age-encrypted (binary or armored).
 func IsEncrypted(path string) bool {
-	f, err := os.Open(path)
+	head, err := readKeyFile(path)
 	if err != nil {
 		return false
 	}
-	defer f.Close()
-	head := make([]byte, 34)
-	n, _ := io.ReadFull(f, head)
-	head = head[:n]
 	return bytes.HasPrefix(head, []byte("age-encryption.org/")) || bytes.HasPrefix(head, []byte(armor.Header))
 }
 
 // UnwrapKeyFile decrypts a key file that was encrypted to unlockers (normally the YubiKey)
 // and returns the age keys inside: one YubiKey touch instead of one per sops file.
 func UnwrapKeyFile(path string, unlockers []age.Identity) ([]age.Identity, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := readKeyFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -99,24 +110,37 @@ func KeyFileRecipients(paths []string) map[string]bool {
 		if IsEncrypted(p) {
 			continue
 		}
-		text, err := os.ReadFile(p)
+		text, err := readKeyFile(p)
 		if err != nil {
 			continue
 		}
 		ids, _ := SecretKeys(string(text), p)
 		for _, id := range ids {
-			if x, ok := id.(*age.X25519Identity); ok {
-				out[x.Recipient().String()] = true
+			if r := recipient(id); r != "" {
+				out[r] = true
 			}
 		}
 	}
 	return out
 }
 
+// yubiKeyTimeout bounds `age-plugin-yubikey --identity`, which can hang if the smart card
+// service is stuck.
+const yubiKeyTimeout = 15 * time.Second
+
 // YubiKeyIdentities returns the identities of the plugged-in YubiKey(s), wired to ui for
-// the plugin's PIN and touch prompts.
-func YubiKeyIdentities(ui *plugin.ClientUI) ([]age.Identity, error) {
-	out, err := exec.Command("age-plugin-yubikey", "--identity").Output()
+// the plugin's PIN and touch prompts. Cancelling ctx stops the lookup.
+func YubiKeyIdentities(ctx context.Context, ui *plugin.ClientUI) ([]age.Identity, error) {
+	parent := ctx
+	ctx, cancel := context.WithTimeout(ctx, yubiKeyTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "age-plugin-yubikey", "--identity").Output()
+	if parent.Err() != nil {
+		return nil, errCancelled
+	}
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("age-plugin-yubikey didn't answer within %s; is the smart card service (pcscd) running?", yubiKeyTimeout)
+	}
 	if err != nil && len(out) == 0 {
 		msg := err.Error()
 		if ee, ok := err.(*exec.ExitError); ok && len(ee.Stderr) > 0 {
@@ -140,4 +164,15 @@ func YubiKeyIdentities(ui *plugin.ClientUI) ([]age.Identity, error) {
 		return nil, fmt.Errorf("no YubiKey identity found, is it plugged in?")
 	}
 	return ids, nil
+}
+
+// recipient returns the public recipient (age1…) of a native age key, or "" for others.
+func recipient(id age.Identity) string {
+	switch id := id.(type) {
+	case *age.X25519Identity:
+		return id.Recipient().String()
+	case *age.HybridIdentity:
+		return id.Recipient().String()
+	}
+	return ""
 }

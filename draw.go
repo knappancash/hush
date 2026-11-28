@@ -5,10 +5,11 @@ import (
 	"image/color"
 	"os/exec"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"gioui.org/font"
 	"gioui.org/layout"
-	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/text"
@@ -37,12 +38,15 @@ var (
 	colHover     = rgb(0x35373e)
 	colRowHover  = rgb(0x2a2c31)
 	colNavSel    = rgb(0x2c2e35)
+	colRowSel    = rgb(0x1f2d44) // every text color on it at 4.5:1 or better
 	colNavHover  = rgb(0x222328)
 	colText      = rgb(0xecedef)
-	colMuted     = rgb(0xa0a2ab)
-	colFaint     = rgb(0x6e717b)
+	colMuted     = rgb(0xb3b6be)
+	colFaint     = rgb(0x8f939d) // 4.6:1 or better on every panel (WCAG AA)
 	colAccent    = rgb(0x3b82f6)
-	colAccentHi  = rgb(0x5b97f8)
+	// Primary buttons: white text at 5.2:1 and 6.7:1 (hover), WCAG AA.
+	colPrimary   = rgb(0x2563eb)
+	colPrimaryHi = rgb(0x1d4ed8)
 	colLink      = rgb(0x7aaeff)
 	colOK        = rgb(0x22c55e)
 	colWarn      = rgb(0xf59e0b)
@@ -170,14 +174,13 @@ func fullWidth(gtx C, w layout.Widget) D {
 
 // txt is a styled text run. Single-line ones truncate with an ellipsis.
 type txt struct {
-	s       string
-	size    unit.Sp
-	col     color.NRGBA
-	bold    bool
-	mono    bool
-	wrap    bool
-	align   text.Alignment
-	maxLine int
+	s     string
+	size  unit.Sp
+	col   color.NRGBA
+	bold  bool
+	mono  bool
+	wrap  bool
+	align text.Alignment
 }
 
 func (u *UI) text(gtx C, t txt) D {
@@ -190,10 +193,7 @@ func (u *UI) text(gtx C, t txt) D {
 	if t.mono {
 		l.Font.Typeface = u.mono
 	}
-	switch {
-	case t.maxLine > 0:
-		l.MaxLines = t.maxLine
-	case !t.wrap:
+	if !t.wrap {
 		l.MaxLines = 1
 	}
 	if t.wrap && t.mono {
@@ -202,10 +202,11 @@ func (u *UI) text(gtx C, t txt) D {
 	return l.Layout(gtx)
 }
 
-// badgeColors are the item badge backgrounds, picked by a hash of the name.
+// badgeColors are the item badge backgrounds, picked by a hash of the name; white initials
+// on each are at 4.9:1 or better (WCAG AA, also for the small badges in the list).
 var badgeColors = []color.NRGBA{
-	rgb(0x3b82f6), rgb(0x8b5cf6), rgb(0xdb2777), rgb(0xea580c),
-	rgb(0x0d9488), rgb(0x16a34a), rgb(0xca8a04), rgb(0x4f46e5),
+	rgb(0x2563eb), rgb(0x7c3aed), rgb(0xbe185d), rgb(0xc2410c),
+	rgb(0x0f766e), rgb(0x15803d), rgb(0xa16207), rgb(0x4f46e5),
 }
 
 // initials of a name's first two words ("homelab-sso" -> "HS").
@@ -216,7 +217,8 @@ func initials(name string) string {
 		if i == 2 {
 			break
 		}
-		b.WriteString(strings.ToUpper(w[:1]))
+		r, _ := utf8.DecodeRuneInString(w)
+		b.WriteRune(unicode.ToUpper(r))
 	}
 	return b.String()
 }
@@ -251,10 +253,4 @@ func circle(gtx C, d unit.Dp, col color.NRGBA) D {
 	s := gtx.Dp(d)
 	paint.FillShape(gtx.Ops, col, clip.Ellipse{Max: image.Pt(s, s)}.Op(gtx.Ops))
 	return D{Size: image.Pt(s, s)}
-}
-
-// offset runs w translated by p (used for deferred popups).
-func offset(gtx C, p image.Point, w func(C)) {
-	defer op.Offset(p).Push(gtx.Ops).Pop()
-	w(gtx)
 }

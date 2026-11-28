@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=sops-gui
+GenericName=Secrets viewer
+Comment=Browse sops-encrypted secrets with age keys or a YubiKey
+Exec=sops-gui
+Icon=dev.sopsgui
+Terminal=false
+Categories=System;Security;
+Keywords=sops;age;yubikey;secrets;
+StartupWMClass=dev.sopsgui

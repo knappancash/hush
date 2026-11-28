@@ -19,11 +19,23 @@ var ErrNoKey = errors.New("none of your keys can decrypt this file")
 
 var errNotOurs = errors.New("not one of our keys")
 
+// keyError is a real failure unwrapping a data key (wrong PIN, cancelled prompt, YubiKey
+// gone), as opposed to none of the keys matching.
+type keyError struct {
+	err     error
+	yubiKey bool // the failure came from the YubiKey
+}
+
+func (e *keyError) Error() string { return e.err.Error() }
+func (e *keyError) Unwrap() error { return e.err }
+
 // KeyCache holds unwrapped data keys by their encrypted form. sops keeps the same data key
 // across edits, so older git versions usually reuse it without another YubiKey touch.
+// Once closed it stays empty, so work still running from a locked session can't refill it.
 type KeyCache struct {
-	mu   sync.Mutex
-	keys map[string][]byte
+	mu     sync.Mutex
+	keys   map[string][]byte
+	closed bool
 }
 
 func (c *KeyCache) get(enc string) ([]byte, bool) {
@@ -36,26 +48,34 @@ func (c *KeyCache) get(enc string) ([]byte, bool) {
 func (c *KeyCache) put(enc string, key []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
 	if c.keys == nil {
 		c.keys = map[string][]byte{}
 	}
 	c.keys[enc] = key
 }
 
-// Clear forgets every cached data key.
-func (c *KeyCache) Clear() {
+// Close forgets every cached data key and stops caching new ones.
+func (c *KeyCache) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	clear(c.keys)
+	c.closed = true
 }
 
-// Keys is a set of age identities used to unwrap sops data keys.
+// Keys are the identities used to unwrap sops data keys. Each recipient only goes to the
+// matching set: age1yubikey1… recipients to the YubiKey, all others to the age keys. So other
+// recipients never start the YubiKey plugin, and a file whose key groups need both (Shamir)
+// can still be opened in one go.
 type Keys struct {
-	Identities []age.Identity
-	// YubiKey marks plugin identities: they only get stanzas for age1yubikey1… recipients,
-	// so other recipients never start the plugin.
-	YubiKey bool
+	Age     []age.Identity
+	YubiKey []age.Identity
 }
+
+// IsYubiKeyRecipient reports whether an age recipient belongs to a YubiKey.
+func IsYubiKeyRecipient(r string) bool { return strings.HasPrefix(r, "age1yubikey1") }
 
 // keyService is sops' key service interface implemented in-process: sops does all file
 // handling and asks this to unwrap the data key, which is where the GUI's YubiKey PIN and
@@ -79,18 +99,27 @@ func (k *keyService) Decrypt(_ context.Context, req *keyservice.DecryptRequest, 
 	if key, ok := k.cache.get(string(req.Ciphertext)); ok {
 		return &keyservice.DecryptResponse{Plaintext: key}, nil
 	}
-	if k.keys.YubiKey != strings.HasPrefix(ageKey.Recipient, "age1yubikey1") || len(k.keys.Identities) == 0 {
+	ids := k.keys.Age
+	if IsYubiKeyRecipient(ageKey.Recipient) {
+		// After a failure (likely a wrong PIN), don't try further YubiKey stanzas: the
+		// plugin would get the same PIN again and could use up the YubiKey's PIN retries.
+		if k.err != nil {
+			return nil, errNotOurs
+		}
+		ids = k.keys.YubiKey
+	}
+	if len(ids) == 0 {
 		return nil, errNotOurs
 	}
 	var src io.Reader = bytes.NewReader(req.Ciphertext)
 	if bytes.HasPrefix(req.Ciphertext, []byte(armor.Header)) {
 		src = armor.NewReader(src)
 	}
-	r, err := age.Decrypt(src, k.keys.Identities...)
+	r, err := age.Decrypt(src, ids...)
 	if err != nil {
 		var noMatch *age.NoIdentityMatchError
 		if !errors.As(err, &noMatch) && k.err == nil {
-			k.err = err
+			k.err = &keyError{err, IsYubiKeyRecipient(ageKey.Recipient)}
 		}
 		return nil, err
 	}
