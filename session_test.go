@@ -143,30 +143,6 @@ func TestTilde(t *testing.T) {
 	}
 }
 
-// Fields are grouped by their top-level key; top-level scalars and lists go first.
-func TestSections(t *testing.T) {
-	got := sections([]Field{{Path: "db.user"}, {Path: "token"}, {Path: "db.pass"}, {Path: "list[0]"}, {Path: "smtp.host"}})
-	type row struct {
-		title  string
-		labels []string
-	}
-	var rows []row
-	for _, s := range got {
-		r := row{title: s.title}
-		for _, x := range s.rows {
-			r.labels = append(r.labels, x.label)
-		}
-		rows = append(rows, r)
-	}
-	want := []row{{"", []string{"token", "list[0]"}}, {"db", []string{"user", "pass"}}, {"smtp", []string{"host"}}}
-	if !reflect.DeepEqual(rows, want) {
-		t.Fatalf("sections = %+v", rows)
-	}
-	if initials("homelab-sso") != "HS" || initials("ci") != "C" || initials("") != "" {
-		t.Fatal("initials")
-	}
-}
-
 // Folders given on the command line are saved as absolute paths.
 func TestCommandLineFoldersAreAbsolute(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

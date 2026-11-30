@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -777,5 +778,29 @@ func TestOldConfigPickedUp(t *testing.T) {
 	os.WriteFile(filepath.Join(cfg, "hush", "config.json"), []byte(`{"roots": ["/new"]}`), 0o600)
 	if c := loadConfig(); !slices.Equal(c.Roots, []string{"/new"}) {
 		t.Fatalf("the new config doesn't win: %q", c.Roots)
+	}
+}
+
+// Fields are grouped by their top-level key; top-level scalars and lists go first.
+func TestSections(t *testing.T) {
+	got := sections([]Field{{Path: "db.user"}, {Path: "token"}, {Path: "db.pass"}, {Path: "list[0]"}, {Path: "smtp.host"}})
+	type row struct {
+		title  string
+		labels []string
+	}
+	var rows []row
+	for _, s := range got {
+		r := row{title: s.title}
+		for _, x := range s.rows {
+			r.labels = append(r.labels, x.label)
+		}
+		rows = append(rows, r)
+	}
+	want := []row{{"", []string{"token", "list[0]"}}, {"db", []string{"user", "pass"}}, {"smtp", []string{"host"}}}
+	if !reflect.DeepEqual(rows, want) {
+		t.Fatalf("sections = %+v", rows)
+	}
+	if initials("homelab-sso") != "HS" || initials("ci") != "C" || initials("") != "" {
+		t.Fatal("initials")
 	}
 }
