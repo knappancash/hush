@@ -70,7 +70,7 @@ or as a flake input (`inputs.hush.packages.${system}.default`, or `overlays.defa
 
 **AppImage** (x86_64, built on Debian 12, so it runs there and on newer distributions): download
 `hush-v*-x86_64.AppImage` from the [releases](https://github.com/knappancash/hush/releases),
-`chmod +x` it and run it.
+`chmod +x` it and run it. Gear Lever or AppImageUpdate can update it in place.
 
 **Prebuilt binary** (same requirements), from the same releases:
 

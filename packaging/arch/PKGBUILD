@@ -1,7 +1,7 @@
 # Maintainer: knappancash
 # The AUR names hush, hush-bin and hush-git belong to other programs.
 pkgname=hush-sops
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc='Desktop viewer for sops-encrypted secrets, unlocked with age keys or a YubiKey'
 arch=(x86_64 aarch64)

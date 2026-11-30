@@ -23,7 +23,7 @@ jobs:
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends ca-certificates curl file gcc gh git jq libc6-dev make \
             pkg-config libegl-dev libvulkan-dev libwayland-dev libx11-dev libx11-xcb-dev \
-            libxcursor-dev libxfixes-dev libxkbcommon-x11-dev >/dev/null
+            libxcursor-dev libxfixes-dev libxkbcommon-x11-dev zsync >/dev/null
 
       # Plain git instead of actions/checkout: the runner cannot copy action files
       # into containers through Podman's API ("path escapes from parent").
@@ -65,6 +65,8 @@ jobs:
           tar -C dist -czf "dist/$name.tar.gz" "$name"
 
       # appimagetool is itself an AppImage; extract-and-run avoids needing FUSE in the container.
+      # The update information lets AppImageUpdate and Gear Lever fetch new versions from the
+      # GitHub releases; appimagetool writes the matching .zsync file to the current folder.
       - name: Build AppImage
         env:
           TAG: ${{ github.ref_name }}
@@ -78,7 +80,10 @@ jobs:
           ln -s usr/bin/hush AppDir/AppRun
           curl -fsSLo appimagetool "$APPIMAGETOOL"
           chmod +x appimagetool
-          ARCH=$(uname -m) ./appimagetool --no-appstream AppDir "dist/hush-$TAG-$(uname -m).AppImage"
+          ARCH=$(uname -m) ./appimagetool --no-appstream \
+            -u "gh-releases-zsync|knappancash|hush|latest|hush-*-$(uname -m).AppImage.zsync" \
+            AppDir "dist/hush-$TAG-$(uname -m).AppImage"
+          mv ./*.AppImage.zsync dist/
           (cd dist && for f in *.tar.gz *.AppImage; do sha256sum "$f" > "$f.sha256"; done)
 
       - name: Publish on Forgejo
@@ -89,7 +94,7 @@ jobs:
         run: |
           id=$(curl -fsS -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
             -d "{\"tag_name\": \"$TAG\", \"name\": \"$TAG\"}" "$API/releases" | jq -e .id)
-          for f in dist/*.tar.gz dist/*.AppImage dist/*.sha256; do
+          for f in dist/*.tar.gz dist/*.AppImage dist/*.zsync dist/*.sha256; do
             curl -fsS -H "Authorization: token $TOKEN" -F "attachment=@$f" "$API/releases/$id/assets?name=${f#dist/}" >/dev/null
           done
 
@@ -104,4 +109,4 @@ jobs:
             gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1 && break
             sleep 10
           done
-          gh release create "$TAG" --verify-tag --title "$TAG" --notes '' dist/*.tar.gz dist/*.AppImage dist/*.sha256
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes '' dist/*.tar.gz dist/*.AppImage dist/*.zsync dist/*.sha256
