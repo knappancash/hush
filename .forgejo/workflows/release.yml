@@ -13,13 +13,17 @@ on:
 jobs:
   release:
     runs-on: unprivileged
+    # Debian stable for an old enough glibc (2.36), so the binary and the AppImage run on most
+    # current distributions. Its git (2.39) is new enough for the history tests; its Go is not.
     container:
-      image: archlinux:base
+      image: debian:bookworm
     steps:
       - name: Install tools
         run: |
-          pacman -Syu --noconfirm --needed git go gcc make pkgconf github-cli jq sops \
-            libglvnd libx11 libxcursor libxfixes libxkbcommon libxkbcommon-x11 vulkan-headers wayland >/dev/null
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates curl file gcc gh git jq libc6-dev make \
+            pkg-config libegl-dev libvulkan-dev libwayland-dev libx11-dev libx11-xcb-dev \
+            libxcursor-dev libxfixes-dev libxkbcommon-x11-dev >/dev/null
 
       # Plain git instead of actions/checkout: the runner cannot copy action files
       # into containers through Podman's API ("path escapes from parent").
@@ -35,6 +39,16 @@ jobs:
           git -c http.extraHeader="Authorization: basic $auth" fetch -q --depth 1 "$SERVER/$REPO.git" "$SHA"
           git checkout -q FETCH_HEAD
 
+      # The Go and sops versions go.mod asks for; sops is only needed by the tests.
+      - name: Install Go and sops
+        run: |
+          go=$(sed -n 's/^go //p' go.mod)
+          sops=$(sed -n 's|^\tgithub.com/getsops/sops/v3 ||p' go.mod)
+          curl -fsSL "https://go.dev/dl/go$go.linux-amd64.tar.gz" | tar -xz -C /usr/local
+          curl -fsSLo /usr/local/bin/sops "https://github.com/getsops/sops/releases/download/$sops/sops-$sops.linux.amd64"
+          chmod +x /usr/local/bin/sops
+          echo /usr/local/go/bin >> "$GITHUB_PATH"
+
       - name: Test
         run: go test ./...
 
@@ -49,7 +63,23 @@ jobs:
           cp Makefile rip.alfred.hush.desktop LICENSE README.md "dist/$name/"
           cp assets/icon.svg "dist/$name/assets/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
-          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+
+      # appimagetool is itself an AppImage; extract-and-run avoids needing FUSE in the container.
+      - name: Build AppImage
+        env:
+          TAG: ${{ github.ref_name }}
+          APPIMAGE_EXTRACT_AND_RUN: 1
+          APPIMAGETOOL: https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+        run: |
+          mkdir -p AppDir/usr/bin
+          cp target/go/hush AppDir/usr/bin/
+          cp rip.alfred.hush.desktop AppDir/
+          cp assets/icon.svg AppDir/rip.alfred.hush.svg
+          ln -s usr/bin/hush AppDir/AppRun
+          curl -fsSLo appimagetool "$APPIMAGETOOL"
+          chmod +x appimagetool
+          ARCH=$(uname -m) ./appimagetool --no-appstream AppDir "dist/hush-$TAG-$(uname -m).AppImage"
+          (cd dist && for f in *.tar.gz *.AppImage; do sha256sum "$f" > "$f.sha256"; done)
 
       - name: Publish on Forgejo
         env:
@@ -59,7 +89,7 @@ jobs:
         run: |
           id=$(curl -fsS -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
             -d "{\"tag_name\": \"$TAG\", \"name\": \"$TAG\"}" "$API/releases" | jq -e .id)
-          for f in dist/*.tar.gz dist/*.sha256; do
+          for f in dist/*.tar.gz dist/*.AppImage dist/*.sha256; do
             curl -fsS -H "Authorization: token $TOKEN" -F "attachment=@$f" "$API/releases/$id/assets?name=${f#dist/}" >/dev/null
           done
 
@@ -74,4 +104,4 @@ jobs:
             gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1 && break
             sleep 10
           done
-          gh release create "$TAG" --verify-tag --title "$TAG" --notes '' dist/*.tar.gz dist/*.sha256
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes '' dist/*.tar.gz dist/*.AppImage dist/*.sha256

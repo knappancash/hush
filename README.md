@@ -68,8 +68,11 @@ or as a flake input (`inputs.hush.packages.${system}.default`, or `overlays.defa
 `services.pcscd.enable = true` on NixOS; outside NixOS, start it through
 [nixGL](https://github.com/nix-community/nixGL).
 
-**Prebuilt binary** (x86_64, built on Arch so it needs a recent glibc), from the
-[releases](https://github.com/knappancash/hush/releases):
+**AppImage** (x86_64, built on Debian 12, so it runs there and on newer distributions): download
+`hush-v*-x86_64.AppImage` from the [releases](https://github.com/knappancash/hush/releases),
+`chmod +x` it and run it.
+
+**Prebuilt binary** (same requirements), from the same releases:
 
 ```sh
 tar xf hush-v*-linux-x86_64.tar.gz && cd hush-v*-linux-x86_64
