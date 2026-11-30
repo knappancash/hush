@@ -1,0 +1,77 @@
+# Builds a release for each v* tag on conrad's Forgejo runner and publishes it here and, when
+# configured, on the GitHub mirror.
+#
+# GitHub needs the repository variable MIRROR_REPO (owner/name) and the secret MIRROR_TOKEN
+# (a fine-grained token with Contents: read and write on that repository). Without them the GitHub
+# step is skipped. GitHub gets the tag from the push mirror; the job waits for it.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  release:
+    runs-on: unprivileged
+    container:
+      image: archlinux:base
+    steps:
+      - name: Install tools
+        run: |
+          pacman -Syu --noconfirm --needed git go gcc make pkgconf github-cli jq sops \
+            libglvnd libx11 libxcursor libxfixes libxkbcommon libxkbcommon-x11 vulkan-headers wayland >/dev/null
+
+      # Plain git instead of actions/checkout: the runner cannot copy action files
+      # into containers through Podman's API ("path escapes from parent").
+      - name: Check out
+        env:
+          TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git init -q .
+          git -c http.extraHeader="Authorization: basic $auth" fetch -q --depth 1 "$SERVER/$REPO.git" "$SHA"
+          git checkout -q FETCH_HEAD
+
+      - name: Test
+        run: go test ./...
+
+      - name: Build
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          make build
+          name="hush-$TAG-linux-$(uname -m)"
+          mkdir -p "dist/$name/target/go" "dist/$name/assets"
+          cp target/go/hush "dist/$name/target/go/"
+          cp Makefile rip.alfred.hush.desktop LICENSE README.md "dist/$name/"
+          cp assets/icon.svg "dist/$name/assets/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+
+      - name: Publish on Forgejo
+        env:
+          TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          id=$(curl -fsS -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
+            -d "{\"tag_name\": \"$TAG\", \"name\": \"$TAG\"}" "$API/releases" | jq -e .id)
+          for f in dist/*.tar.gz dist/*.sha256; do
+            curl -fsS -H "Authorization: token $TOKEN" -F "attachment=@$f" "$API/releases/$id/assets?name=${f#dist/}" >/dev/null
+          done
+
+      - name: Publish on GitHub
+        if: vars.MIRROR_REPO != ''
+        env:
+          GH_TOKEN: ${{ secrets.MIRROR_TOKEN }}
+          GH_REPO: ${{ vars.MIRROR_REPO }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          for i in $(seq 60); do
+            gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1 && break
+            sleep 10
+          done
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes '' dist/*.tar.gz dist/*.sha256

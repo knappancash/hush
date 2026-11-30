@@ -1,2 +1,5 @@
 /target
 /hush
+/result
+/packaging/arch/*/
+/packaging/arch/*.pkg.tar.*

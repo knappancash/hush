@@ -13,6 +13,17 @@ parsed, decrypted and MAC-checked by the sops library itself (`github.com/getsop
 only supplies the keys, through an in-process sops key service, which is how YubiKey PIN and touch
 prompts end up in the GUI.
 
+> [!NOTE]
+> Hush was vibe coded: written with Claude Fable 5.2 (an AI model) from my prompts and reviews,
+> not line by line by hand. It has tests and went through several review rounds, but no
+> independent audit, so read the code before you trust it with important secrets.
+>
+> Nothing leaves your system. Hush makes no network connections of its own: no telemetry, no
+> update checks, no AI at runtime. Decryption happens on your machine with your age keys or
+> YubiKey, and the only programs it starts are the local tools listed under [Install](#install).
+> The one exception is **Edit with sops**: the `sops` CLI it runs contacts a cloud KMS if your
+> files are set up to use one, as it always would.
+
 ## Features
 
 - **Unlock with age keys, fill the gaps with a YubiKey.** Unlock decrypts everything your age key
@@ -74,26 +85,71 @@ used, doesn't pass them on to Linux screen readers yet.
 
 ## Install
 
-Linux (Wayland or X11). Needs Go 1.27.4 or newer, a C compiler and the libraries Gio builds against
-found through `pkg-config` (on Arch: `pkgconf`, `wayland`, `libx11`, `libxkbcommon-x11`,
-`libxcursor`, `libxfixes`, `mesa` and `vulkan-headers`).
+Linux (Wayland or X11), x86_64 or aarch64.
+
+### Arch Linux
 
 ```sh
-go build -o target/go/hush .
+git clone https://github.com/knappancash/hush.git
+cd hush/packaging/arch
+makepkg -si
+```
+
+This builds the latest release as the package `hush-sops` (the AUR names `hush`, `hush-bin` and
+`hush-git` belong to other programs; the AUR `hush` also installs `/usr/bin/hush`, so the two
+conflict).
+
+### Nix
+
+```sh
+nix run github:knappancash/hush
+```
+
+Or add it to your NixOS or Home Manager configuration through the flake:
+
+```nix
+inputs.hush.url = "github:knappancash/hush";
+# then, with `inputs` passed to your modules:
+environment.systemPackages = [ inputs.hush.packages.${pkgs.stdenv.hostPlatform.system}.default ];
+```
+
+The flake also has `overlays.default`, which adds `pkgs.hush`. The package brings `git`, `sops` and
+`age-plugin-yubikey` along (your own versions on `PATH` come first). For a YubiKey, NixOS needs
+`services.pcscd.enable = true`. With Nix on another distribution, programs from Nix don't find the
+system's graphics drivers; start it through [nixGL](https://github.com/nix-community/nixGL) there.
+
+### Prebuilt binary
+
+Each [release](https://github.com/knappancash/hush/releases) has an x86_64 build, made on Arch Linux
+(it needs a similarly recent glibc):
+
+```sh
+tar xf hush-v*-linux-x86_64.tar.gz
+cd hush-v*-linux-x86_64
+make install PREFIX=~/.local     # or: sudo make install (to /usr/local)
+```
+
+`make uninstall` with the same `PREFIX` removes it again.
+
+### From source
+
+Needs Go 1.27.4 or newer, a C compiler, `make` and the libraries Gio builds against found through
+`pkg-config` (on Arch: `pkgconf`, `wayland`, `libx11`, `libxkbcommon-x11`, `libxcursor`,
+`libxfixes`, `libglvnd` and `vulkan-headers`).
+
+```sh
+make
+make install PREFIX=~/.local     # or: sudo make install (to /usr/local)
+```
+
+This installs the binary, the desktop entry (with the binary's absolute path, so it works even if
+`~/.local/bin` isn't on your desktop session's `PATH`) and the icon. To try it without installing:
+
+```sh
 ./target/go/hush ~/infra/secrets ~/work/secrets   # folders are optional and remembered (--help)
 ```
 
 Started for the first time without folders, it asks you to choose them.
-
-To add it to your app launcher (the desktop entry gets the binary's absolute path, so it works
-even if `~/.local/bin` isn't on your desktop session's `PATH`):
-
-```sh
-install -Dm755 target/go/hush ~/.local/bin/hush
-mkdir -p ~/.local/share/applications
-sed "s|^Exec=hush|Exec=$HOME/.local/bin/hush|" rip.alfred.hush.desktop > ~/.local/share/applications/rip.alfred.hush.desktop
-install -Dm644 assets/icon.svg ~/.local/share/icons/hicolor/scalable/apps/rip.alfred.hush.svg
-```
 
 Used at runtime when available: `age-plugin-yubikey` (YubiKeys), `git` 2.36 or newer
 (history), the `sops` CLI (only for **Edit with sops**), an xdg-desktop-portal (native file
@@ -139,6 +195,15 @@ One package:
 
 `ui_test.go` drives the real layout with synthetic mouse and keyboard input through Gio's input
 router (clicks, menus, PIN entry, shortcuts, clipboard clearing, idle lock).
+
+### Releases
+
+1. Set the new version in `packaging/arch/PKGBUILD` (`pkgver`, and `pkgrel=1`) and in
+   `package.nix` (`version`).
+2. After changing dependencies in `go.mod`, update `vendorHash` in `package.nix`: set it to
+   `lib.fakeHash`, run `nix build`, and copy the hash it reports.
+3. Tag the commit as `vX.Y.Z` and push the tag. `.forgejo/workflows/release.yml` tests, builds and
+   publishes the release on Forgejo and on the GitHub mirror.
 
 ## License
 
