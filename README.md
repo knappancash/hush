@@ -13,16 +13,13 @@ parsed, decrypted and MAC-checked by the sops library itself (`github.com/getsop
 only supplies the keys, through an in-process sops key service, which is how YubiKey PIN and touch
 prompts end up in the GUI.
 
-> [!NOTE]
-> Hush was vibe coded: written with Claude Fable 5.2 (an AI model) from my prompts and reviews,
-> not line by line by hand. It has tests and went through several review rounds, but no
-> independent audit, so read the code before you trust it with important secrets.
->
-> Nothing leaves your system. Hush makes no network connections of its own: no telemetry, no
-> update checks, no AI at runtime. Decryption happens on your machine with your age keys or
-> YubiKey, and the only programs it starts are the local tools listed under [Install](#install).
-> The one exception is **Edit with sops**: the `sops` CLI it runs contacts a cloud KMS if your
-> files are set up to use one, as it always would.
+> [!CAUTION]
+> Vibecoded, unaudited, your risk. Code, notes and docs were written by an AI (Claude Fable 5.2) in
+> conversation with the author, and checked by its test suite and several review rounds. Nothing
+> leaves your system: Hush makes no network connections, has no telemetry and uses no AI at
+> runtime (only **Edit with sops** runs the `sops` CLI, which talks to a cloud KMS if your files
+> use one). A mistake could still show a wrong value, or keep a secret in memory or on the
+> clipboard longer than described. Read what you run. No warranty, no support.
 
 ## Features
 
