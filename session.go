@@ -9,6 +9,7 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"filippo.io/age"
 	"filippo.io/age/plugin"
@@ -147,6 +149,14 @@ type Session struct {
 	ep        *epoch
 	scanGen   int
 
+	// stamps are the files under the folders as of the last scan or refresh (see Watch);
+	// watched is the folders being watched, recheck asks the watcher to report again, and
+	// refreshing is set while a refresh reads the folders.
+	stamps     map[string]stamp
+	watched    atomic.Pointer[[]string]
+	recheck    atomic.Bool
+	refreshing bool
+
 	// yubiKeyIdentities finds the plugged-in YubiKeys (replaced in tests).
 	yubiKeyIdentities func(context.Context, *plugin.ClientUI) ([]age.Identity, error)
 
@@ -197,19 +207,96 @@ func (s *Session) runOn(q *workQueue, work func(ep *epoch) func()) {
 // doesn't freeze the window.
 func (s *Session) Scan() {
 	s.Lock()
-	s.Items, s.ScanProblems, s.Scanning = nil, nil, true
+	s.Items, s.ScanProblems, s.Scanning, s.refreshing = nil, nil, true, false
 	s.scanGen++
 	gen, roots := s.scanGen, append([]string(nil), s.Roots...)
+	s.watched.Store(&roots)
 	go func() {
+		st := stamps(roots) // first, so a change while scanning is noticed afterwards
 		items, problems := scan(roots)
 		s.post(func() {
 			if gen != s.scanGen {
 				return // a newer scan was started
 			}
-			s.Items, s.ScanProblems, s.Scanning = items, problems, false
+			s.Items, s.ScanProblems, s.Scanning, s.stamps = items, problems, false, st
+			s.recheck.Store(true) // the watcher's reports were ignored while scanning
 			s.changed()
 		})
 	}()
+}
+
+// Watch looks for sops files that were changed, added or removed under the folders every
+// interval, and reloads, adds or drops those items without locking. reloaded is called for
+// each item reloaded.
+func (s *Session) Watch(every time.Duration, reloaded func(*Item)) {
+	go func() {
+		var last map[string]stamp
+		for range time.Tick(every) {
+			roots := s.watched.Load()
+			if roots == nil {
+				continue
+			}
+			now := stamps(*roots)
+			if maps.Equal(now, last) && !s.recheck.Swap(false) {
+				continue
+			}
+			last = now
+			s.post(func() { s.filesChanged(roots, maps.Clone(now), reloaded) })
+		}
+	}()
+}
+
+// filesChanged reads the folders again in the background if now differs from what the
+// items were read from, then merges what it found (see merge).
+func (s *Session) filesChanged(roots *[]string, now map[string]stamp, reloaded func(*Item)) {
+	if roots != s.watched.Load() || s.Scanning || maps.Equal(now, s.stamps) {
+		return // a scan of other folders, or one still running, sets the stamps
+	}
+	if s.refreshing {
+		s.recheck.Store(true)
+		return
+	}
+	s.refreshing = true
+	gen := s.scanGen
+	go func() {
+		items, problems := scan(*roots)
+		s.post(func() {
+			if gen != s.scanGen {
+				return // rescanned meanwhile
+			}
+			s.refreshing = false
+			s.merge(items, problems, now, reloaded)
+			s.changed()
+		})
+	}()
+}
+
+// merge takes a refreshed scan's items: new ones are decrypted as after unlocking, gone ones
+// dropped, and changed ones reloaded. The rest keep their item and its state. An item still
+// decrypting is reloaded once that's done.
+func (s *Session) merge(items []*Item, problems []string, now map[string]stamp, reloaded func(*Item)) {
+	old := make(map[string]*Item, len(s.Items))
+	for _, it := range s.Items {
+		old[it.Path] = it
+	}
+	for i, it := range items {
+		o := old[it.Path]
+		if o == nil {
+			s.reopen(it)
+			continue
+		}
+		o.Name, items[i] = it.Name, o
+		if s.stamps[it.Path] == now[it.Path] {
+			continue
+		}
+		if o.State == Loading {
+			now[it.Path] = s.stamps[it.Path]
+			s.recheck.Store(true)
+			continue
+		}
+		s.Reload(o, func(error) { reloaded(o) })
+	}
+	s.Items, s.ScanProblems, s.stamps = items, problems, now
 }
 
 // Lock forgets all decrypted values, loaded keys, cached data keys and the PIN, and cancels
@@ -515,18 +602,22 @@ func (s *Session) Reload(it *Item, done func(error)) {
 			}
 			it.Outline = o
 			it.State, it.Decrypted, it.Err, it.ViaYubiKey, it.yubiKeyRetry = Locked, nil, "", false, false
-			// As after unlocking: decrypted if the age keys can, otherwise failed (and so
-			// offered to the YubiKey, if it can open it).
-			if s.Unlocked && !s.Browsing && !s.YubiKeyOnly {
-				if s.AgeCanOpen(it) {
-					s.Decrypt(it, false)
-				} else {
-					it.State, it.Err = Failed, ErrNoKey.Error()
-				}
-			}
+			s.reopen(it)
 			done(nil)
 		}
 	})
+}
+
+// reopen treats a freshly read item as after unlocking: decrypted if the age keys can,
+// otherwise failed (and so offered to the YubiKey, if it can open it).
+func (s *Session) reopen(it *Item) {
+	if s.Unlocked && !s.Browsing && !s.YubiKeyOnly {
+		if s.AgeCanOpen(it) {
+			s.Decrypt(it, false)
+		} else {
+			it.State, it.Err = Failed, ErrNoKey.Error()
+		}
+	}
 }
 
 // LoadHistory loads the item's git history with the age keys and, if withYubiKey, the

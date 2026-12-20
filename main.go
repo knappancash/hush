@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"time"
 
 	"gioui.org/app"
 	"gioui.org/unit"
@@ -33,7 +34,9 @@ current folder.
 	go func() {
 		w := new(app.Window)
 		w.Option(app.Title("Hush"), app.Size(unit.Dp(1280), unit.Dp(820)), app.MinSize(unit.Dp(900), unit.Dp(560)))
-		if err := newUI(w.Invalidate, flag.Args()).run(w); err != nil {
+		u := newUI(w.Invalidate, flag.Args())
+		u.s.Watch(2*time.Second, u.reloadedFromDisk)
+		if err := u.run(w); err != nil {
 			log.Fatal(err)
 		}
 		os.Exit(0)

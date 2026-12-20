@@ -407,6 +407,53 @@ func TestReloadKeepsUnlockState(t *testing.T) {
 	}
 }
 
+// The watcher reloads a changed file in place, adds a new one and drops a removed one,
+// without locking.
+func TestWatch(t *testing.T) {
+	s, settle, path, keyFile := testSession(t)
+	dir := filepath.Dir(path)
+	q := &uiQueue{}
+	s.post = q.post
+	waitFor := func(what string, cond func() bool) {
+		for deadline := time.Now().Add(10 * time.Second); !cond(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("timed out waiting for " + what)
+			}
+			q.drain()
+		}
+	}
+	value := func(it *Item) string {
+		if it.State != Loaded || len(it.Decrypted.Fields) == 0 {
+			return ""
+		}
+		return it.Decrypted.Fields[0].Value
+	}
+	s.Roots = []string{dir}
+	s.Scan()
+	waitFor("scan", func() bool { return !s.Scanning })
+	s.Unlock()
+	waitFor("unlock", func() bool { return len(s.Items) == 1 && value(s.Items[0]) == "b" })
+	it := s.Items[0]
+	var reloaded atomic.Int32
+	s.Watch(20*time.Millisecond, func(*Item) { reloaded.Add(1) })
+
+	recipient := it.Outline.Groups[0][0]
+	os.WriteFile(filepath.Join(dir, "plain.yaml"), []byte("a: c\n"), 0o600)
+	os.WriteFile(path, run(t, dir, keyFile, "sops", "encrypt", "--age", recipient, "plain.yaml"), 0o600)
+	waitFor("reload", func() bool { return value(it) == "c" })
+	if !s.Unlocked || len(s.Items) != 1 || s.Items[0] != it || reloaded.Load() == 0 {
+		t.Fatalf("changed file: unlocked %v, %d items, reloaded %d", s.Unlocked, len(s.Items), reloaded.Load())
+	}
+
+	added := filepath.Join(dir, "t.yaml")
+	data, _ := os.ReadFile(path)
+	os.WriteFile(added, data, 0o600)
+	waitFor("added file", func() bool { return len(s.Items) == 2 && value(s.Items[1]) == "c" })
+	os.Remove(added)
+	waitFor("removed file", func() bool { return len(s.Items) == 1 && s.Items[0] == it })
+	settle()
+}
+
 // fakeYubiKey puts the fake age-plugin-yubikey (testdata/fakeyubikey, PIN 123456) on PATH
 // and returns its recipient.
 func fakeYubiKey(t *testing.T) string {

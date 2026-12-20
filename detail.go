@@ -658,6 +658,14 @@ func (u *UI) reload(it *Item) {
 	})
 }
 
+// reloadedFromDisk is called when the watcher reloaded an item whose file changed.
+func (u *UI) reloadedFromDisk(it *Item) {
+	u.forgetItem(it) // as for reload
+	if it == u.selected {
+		u.notify("Reloaded: the file changed on disk")
+	}
+}
+
 // forgetItem drops what was revealed, expanded or selected in an item, and the sections of
 // its old values.
 func (u *UI) forgetItem(it *Item) {

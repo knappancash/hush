@@ -557,6 +557,79 @@ func (u *UI) globalKeys(gtx C) {
 	}
 }
 
+// editKeys gives a single-line text field the keys widget.Editor lacks on Linux, taking them
+// before the editor sees them: Ctrl+Backspace and Ctrl+Delete delete a word (the editor drops
+// them where Ctrl is also the shortcut key), Up and Down move to the start and end (with
+// Shift, selecting). In a masked field, Ctrl+Backspace and Ctrl+Delete delete to the start
+// or end, so they don't give away where the words are.
+func editKeys(gtx C, ed *widget.Editor) {
+	for {
+		ev, ok := gtx.Event(
+			key.Filter{Focus: ed, Name: key.NameDeleteBackward, Required: key.ModShortcut},
+			key.Filter{Focus: ed, Name: key.NameDeleteForward, Required: key.ModShortcut},
+			key.Filter{Focus: ed, Name: key.NameUpArrow, Optional: key.ModShift},
+			key.Filter{Focus: ed, Name: key.NameDownArrow, Optional: key.ModShift},
+		)
+		if !ok {
+			return
+		}
+		e, ok := ev.(key.Event)
+		if !ok || e.State != key.Press {
+			continue
+		}
+		caret, anchor := ed.Selection()
+		switch e.Name {
+		case key.NameUpArrow, key.NameDownArrow:
+			to := 0
+			if e.Name == key.NameDownArrow {
+				to = ed.Len()
+			}
+			if !e.Modifiers.Contain(key.ModShift) {
+				anchor = to
+			}
+			ed.SetCaret(to, anchor)
+		default:
+			if caret != anchor {
+				ed.Delete(1) // just the selection
+				continue
+			}
+			to := wordEdge([]rune(ed.Text()), caret, e.Name == key.NameDeleteForward)
+			if ed.Mask != 0 {
+				to = 0
+				if e.Name == key.NameDeleteForward {
+					to = ed.Len()
+				}
+			}
+			if to != caret {
+				ed.SetCaret(to, caret)
+				ed.Delete(1)
+			}
+		}
+	}
+}
+
+// wordEdge is where a word deletion from i ends: past the non-word characters next to i and
+// then the word, backward or forward. Words are runs of letters and digits.
+func wordEdge(r []rune, i int, forward bool) int {
+	isWord := func(c rune) bool { return unicode.IsLetter(c) || unicode.IsDigit(c) }
+	if forward {
+		for i < len(r) && !isWord(r[i]) {
+			i++
+		}
+		for i < len(r) && isWord(r[i]) {
+			i++
+		}
+		return i
+	}
+	for i > 0 && !isWord(r[i-1]) {
+		i--
+	}
+	for i > 0 && isWord(r[i-1]) {
+		i--
+	}
+	return i
+}
+
 // copySelection copies the selected text of a focused value (as a secret, cleared later) or
 // of the search field (cut removes it there). In the PIN dialog it does nothing.
 func (u *UI) copySelection(gtx C, cut bool) {

@@ -399,6 +399,40 @@ func TestCopyShortcut(t *testing.T) {
 	}
 }
 
+// In the search field, Ctrl+Backspace and Ctrl+Delete delete a word, and Up and Down go to
+// the start and end.
+func TestSearchFieldKeys(t *testing.T) {
+	h := newHarness(t)
+	h.u.s.Browse()
+	h.frame()
+	press := func(name key.Name, mods key.Modifiers) {
+		h.router.Queue(key.Event{Name: name, Modifiers: mods, State: key.Press})
+		h.frame()
+	}
+	press("F", key.ModShortcut)
+	h.u.search.SetText("db/pass word")
+	h.u.search.SetCaret(12, 12)
+	press(key.NameDeleteBackward, key.ModShortcut)
+	if got := h.u.search.Text(); got != "db/pass " {
+		t.Fatalf("Ctrl+Backspace left %q", got)
+	}
+	press(key.NameUpArrow, 0)
+	if c, a := h.u.search.Selection(); c != 0 || a != 0 {
+		t.Fatalf("Up: caret %d, anchor %d", c, a)
+	}
+	press(key.NameDeleteForward, key.ModShortcut)
+	if got := h.u.search.Text(); got != "/pass " {
+		t.Fatalf("Ctrl+Delete left %q", got)
+	}
+	press(key.NameDownArrow, key.ModShift)
+	if c, a := h.u.search.Selection(); c != 6 || a != 0 {
+		t.Fatalf("Shift+Down: caret %d, anchor %d", c, a)
+	}
+	if h.u.filter != "/pass " {
+		t.Fatalf("filter %q not updated", h.u.filter)
+	}
+}
+
 func keyEvent(name key.Name) key.Event {
 	return key.Event{Name: name, Modifiers: key.ModShortcut, State: key.Press}
 }
@@ -802,5 +836,26 @@ func TestSections(t *testing.T) {
 	}
 	if initials("homelab-sso") != "HS" || initials("ci") != "C" || initials("") != "" {
 		t.Fatal("initials")
+	}
+}
+
+func TestWordEdge(t *testing.T) {
+	for _, c := range []struct {
+		s       string
+		i       int
+		forward bool
+		want    int
+	}{
+		{"foo bar", 7, false, 4},
+		{"foo bar  ", 9, false, 4},
+		{"db/password", 11, false, 3},
+		{"foo bar", 0, true, 3},
+		{"foo  bar", 3, true, 8},
+		{"", 0, false, 0},
+		{"ünï cødé", 8, false, 4},
+	} {
+		if got := wordEdge([]rune(c.s), c.i, c.forward); got != c.want {
+			t.Errorf("wordEdge(%q, %d, %v) = %d, want %d", c.s, c.i, c.forward, got, c.want)
+		}
 	}
 }

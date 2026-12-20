@@ -350,6 +350,7 @@ func (u *UI) answer(v string, ok bool) {
 
 func (u *UI) promptModal(gtx C) {
 	p := u.prompt
+	editKeys(gtx, &p.ed)
 	for {
 		ev, ok := p.ed.Update(gtx)
 		if !ok {

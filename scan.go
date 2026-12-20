@@ -57,6 +57,28 @@ func scan(roots []string) ([]*Item, []string) {
 	return items, problems
 }
 
+// stamp is what tells a file changed: its modification time and size.
+type stamp struct {
+	mod, size int64
+}
+
+// stamps finds the files under roots that scan would look at, with their stamps, to notice
+// files that were changed, added or removed without reading them.
+func stamps(roots []string) map[string]stamp {
+	var found, problems []string
+	visited := map[string]bool{}
+	for _, root := range roots {
+		findSopsFiles(root, &found, &problems, visited)
+	}
+	out := make(map[string]stamp, len(found))
+	for _, p := range found {
+		if fi, err := os.Stat(p); err == nil {
+			out[p] = stamp{fi.ModTime().UnixNano(), fi.Size()}
+		}
+	}
+	return out
+}
+
 // rootNames names the scanned folders for item names: their own names, with as many parent
 // folders as it takes to tell apart folders of the same name (work/secrets, home/secrets).
 func rootNames(roots []string) []string {

@@ -285,6 +285,7 @@ func (u *UI) itemColumn(gtx C) D {
 }
 
 func (u *UI) searchBox(gtx C) D {
+	editKeys(gtx, &u.search)
 	if t := u.search.Text(); t != u.filter {
 		u.filter, u.lastActivity = t, u.now()
 	}

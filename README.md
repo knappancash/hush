@@ -25,8 +25,9 @@ instead of running `sops -d` file by file.
 - **Password-manager layout.** Folders, search over file and field names, values hidden until
   revealed, copy with automatic clipboard clearing.
 - **Git history.** Earlier values of each field (last 200 commits) and fields that were removed.
-- **File actions.** Show in file manager, open a terminal or your editor, or run `sops edit`; then
-  **Reload from disk**.
+- **File actions.** Show in file manager, open a terminal or your editor, or run `sops edit`.
+- **Live updates.** Files that change, appear or disappear are picked up within seconds,
+  without locking.
 
 Decryption and MAC checks are done by the sops library itself; Hush only supplies the keys,
 through an in-process sops key service.
@@ -106,7 +107,8 @@ Settings live in `~/.config/hush/config.json`. The default age key file is `$SOP
 | Enter | Unlock |
 | Ctrl+F | Search |
 | Ctrl+C | Copy the selected part of a revealed value |
-| ↑ / ↓ | Previous / next item or menu entry |
+| ↑ / ↓ | Previous / next item or menu entry; in a text field, its start / end |
+| Ctrl+Backspace / Ctrl+Delete | Delete the word before / after the cursor |
 | Esc | Close a menu or dialog, or clear the search |
 | Ctrl+L | Lock |
 
